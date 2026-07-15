@@ -1,0 +1,23 @@
+# Vivado 运行缓存文件夹
+*/.runs/
+*.runs/
+*/.cache/
+*.cache/
+*.hw/
+*.ip_user_files/
+
+# Vivado 日志与临时文件
+*.jou
+*.log
+*.bit
+*.bin
+*.hwh
+*.rpt
+*.xpr
+*.sim/
+*.lpr
+
+# 系统无关文件
+.DS_Store
+Thumbs.db
+list.txt
