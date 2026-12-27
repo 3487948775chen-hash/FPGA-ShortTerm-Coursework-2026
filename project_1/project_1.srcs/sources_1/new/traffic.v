@@ -1,118 +1,47 @@
 `timescale 1ns / 1ps
 
 module traffic(
-    input clk_1,
-    input reset,
-    input C,               // 传感器/按键请求 (1为有效)
-    input [7:0] counter_33,
-    output reg Start_timer_33,
-    output reg [1:0] H_display_en,
-    output reg [7:0] H_count,
-    output reg [1:0] F_display_en,
-    output reg [7:0] F_count,
-    output reg H_light_green, H_light_yellow, H_light_red,
-    output reg F_light_green, F_light_yellow, F_light_red  
+    input wire clk_1, reset, C,
+    input wire [7:0] counter_33,
+    output wire Start_timer_33, start_yellow,
+    output wire [1:0] H_display_en, F_display_en,
+    output wire [7:0] H_count, F_count,
+    output wire H_light_green, H_light_yellow, H_light_red,
+    output wire F_light_green, F_light_yellow, F_light_red
 );
+    localparam IDLE = 3'd0, H_GO = 3'd1, H_WARN = 3'd2,
+               F_GO = 3'd3, F_WARN = 3'd4;
+    reg [2:0] state, next;
 
-    // --- 状态编码 ---
-    parameter H_green      = 4'b0001;
-    parameter H_green_wait = 4'b0010;
-    parameter H_yellow     = 4'b0100;
-    parameter F_green      = 4'b1000;
-    parameter F_yellow     = 4'b1100;
+    always @(posedge clk_1 or negedge reset)
+        if (!reset) state <= IDLE;
+        else state <= next;
 
-    parameter YES = 1'b1, NO = 1'b0;
-    parameter ON  = 1'b1, OFF = 1'b0;
-    parameter DISPLAY_ON  = 2'b00;
-    parameter DISPLAY_OFF = 2'b11;
-
-    reg [3:0] state, next_state;
-
-    // --- 第一段：同步时序逻辑 (状态寄存器) ---
-    always @(posedge clk_1 or negedge reset) begin
-        if (!reset) 
-            state <= H_green;
-        else 
-            state <= next_state;
-    end
-    
-    // --- 第二段：组合逻辑 (次态逻辑) ---
-    always @(*) begin
-        case(state)
-            H_green:      next_state = (C == 1) ? H_green_wait : H_green;
-            H_green_wait: next_state = (counter_33 == 8'd4) ? H_yellow : H_green_wait;
-            H_yellow:     next_state = (counter_33 == 8'd1) ? F_green : H_yellow; // 减到1跳，黄灯正好3秒
-            F_green:      next_state = (C == 0 || counter_33 == 8'd4) ? F_yellow : F_green;
-            F_yellow:     next_state = (counter_33 == 8'd1) ? H_green : F_yellow;
-            default:      next_state = H_green;
+    always @* begin
+        next = state;
+        case (state)
+            IDLE:   if (C) next = H_GO;
+            H_GO:   if (counter_33 == 4) next = H_WARN;
+            H_WARN: if (counter_33 == 1) next = F_GO;
+            F_GO:   if (!C || counter_33 == 4) next = F_WARN;
+            F_WARN: if (counter_33 == 1) next = IDLE;
+            default: next = IDLE;
         endcase
     end
 
-    // --- 第三段：同步时序逻辑 (输出逻辑) ---
-    always @(posedge clk_1 or negedge reset) begin
-        if (!reset) begin
-            H_light_green <= ON; H_light_yellow <= OFF; H_light_red <= OFF;
-            F_light_green <= OFF; F_light_yellow <= OFF; F_light_red <= ON;
-            Start_timer_33 <= YES;
-            H_display_en <= DISPLAY_OFF;
-            F_display_en <= DISPLAY_OFF;
-            H_count <= 8'd0;
-            F_count <= 8'd0;
-        end else begin
-            
-            // --- 精确复位脉冲 (解决你说的选择性复位) ---
-            if ( (state == H_green && next_state == H_green_wait) || 
-                 (state == H_yellow && next_state == F_green)     || 
-                 (state == F_yellow && next_state == H_green) ) 
-                Start_timer_33 <= YES;
-            else 
-                Start_timer_33 <= NO;
-
-            // --- 灯光与显示控制 (使用 next_state 预判，消除延迟) ---
-            case(next_state)
-                H_green: begin
-                    H_light_green <= ON; H_light_yellow <= OFF; H_light_red <= OFF;
-                    F_light_green <= OFF; F_light_yellow <= OFF; F_light_red <= ON;
-                    H_display_en <= DISPLAY_OFF; F_display_en <= DISPLAY_OFF;
-                end
-
-                H_green_wait: begin
-                    H_light_green <= ON; H_light_yellow <= OFF; H_light_red <= OFF;
-                    F_light_green <= OFF; F_light_yellow <= OFF; F_light_red <= ON;
-                    F_display_en <= DISPLAY_OFF;
-                    // 显示逻辑：32-4 秒区间显示 29-1
-                    if(counter_33 <= 8'd32 && counter_33 >= 8'd4) begin
-                        H_count <= counter_33 - 8'd3; 
-                        H_display_en <= DISPLAY_ON;
-                    end else H_display_en <= DISPLAY_OFF;
-                end
-
-                H_yellow: begin
-                    H_light_green <= OFF; H_light_yellow <= ON; H_light_red <= OFF;
-                    F_light_red <= ON;
-                    H_count <= counter_33;  // 显示 3, 2, 1
-                    H_display_en <= DISPLAY_ON;
-                    F_display_en <= DISPLAY_OFF;
-                end
-
-                F_green: begin
-                    H_light_red <= ON; H_light_yellow <= OFF;
-                    F_light_green <= ON; F_light_yellow <= OFF; F_light_red <= OFF;
-                    H_display_en <= DISPLAY_OFF;
-                    if(counter_33 <= 8'd32 && counter_33 >= 8'd4) begin
-                        F_count <= counter_33 - 8'd3;
-                        F_display_en <= DISPLAY_ON;
-                    end else F_display_en <= DISPLAY_OFF;
-                end
-
-                F_yellow: begin
-                    F_light_green <= OFF; F_light_yellow <= ON; F_light_red <= OFF;
-                    F_count <= counter_33;  // 显示 3, 2, 1
-                    F_display_en <= DISPLAY_ON;
-                    H_display_en <= DISPLAY_OFF;
-                end
-                default: ;
-            endcase
-        end
-    end
+    // Reload on the transition edge. Early detector release still requires
+    // exactly three yellow intervals, irrespective of the previous count.
+    assign Start_timer_33 = state == IDLE || (state == H_WARN && next == F_GO)
+                            || (state == F_WARN && next == IDLE);
+    assign start_yellow = state == F_GO && next == F_WARN;
+    assign H_light_green = state == IDLE || state == H_GO;
+    assign H_light_yellow = state == H_WARN;
+    assign H_light_red = !H_light_green && !H_light_yellow;
+    assign F_light_green = state == F_GO;
+    assign F_light_yellow = state == F_WARN;
+    assign F_light_red = !F_light_green && !F_light_yellow;
+    assign H_display_en = (state == H_GO || state == H_WARN) ? 2'b00 : 2'b11;
+    assign F_display_en = (state == F_GO || state == F_WARN) ? 2'b00 : 2'b11;
+    assign H_count = state == H_GO ? counter_33 - 8'd3 : counter_33;
+    assign F_count = state == F_GO ? counter_33 - 8'd3 : counter_33;
 endmodule

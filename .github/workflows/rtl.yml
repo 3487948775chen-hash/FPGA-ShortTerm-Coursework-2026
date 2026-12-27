@@ -1,0 +1,14 @@
+name: RTL regression
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Elaborate and simulate
+        run: bash tests/run.sh
