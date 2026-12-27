@@ -1,78 +1,51 @@
 `timescale 1ns / 1ps
-//////////////////////////////////////////////////////////////////////////////////
-// Company: 
-// Engineer: 
-// 
-// Create Date: 2026/05/13 08:36:03
-// Design Name: 
-// Module Name: traffic_tb
-// Project Name: 
-// Target Devices: 
-// Tool Versions: 
-// Description: 
-// 
-// Dependencies: 
-// 
-// Revision:
-// Revision 0.01 - File Created
-// Additional Comments:
-// 
-//////////////////////////////////////////////////////////////////////////////////
 
+module traffic_tb;
+    reg clk = 0, reset = 1, request = 0;
+    wire reload, yellow;
+    wire [7:0] remaining, h, f;
+    wire [1:0] hen, fen;
+    wire [5:0] lamps;
+    integer i;
+    counter timer(clk, reset, reload, yellow, remaining);
+    traffic controller(clk, reset, request, remaining, reload, yellow,
+        hen, fen, h, f, lamps[5], lamps[4], lamps[3], lamps[2], lamps[1], lamps[0]);
 
-module traffic_tb ( );
-    reg clk_1;
-    reg reset;
-    reg [7:0] counter_33;
-    wire Start_timer_33;
-    wire[1:0] H_display_en;
-    wire[7:0] H_count;
-    wire[1:0] V_display_en;
-    wire[7:0] V_count;
-    wire H_light_green;
-    wire H_light_yellow;
-    wire H_light_red;
-    wire V_light_green;
-    wire V_light_yellow;
-wire V_light_red;
+    task tick;
+        input [5:0] expected;
+        input integer seconds;
+        begin
+            #5 clk = 1;
+            #5 clk = 0;
+            if (lamps !== expected || remaining !== seconds)
+                $fatal(1, "request lights %b count %d, expected %b %d", lamps, remaining, expected, seconds);
+        end
+    endtask
 
-/*****************begin********************/
-// 调用traffic模块
-traffic u_traffic(
-    .clk_1(clk_1),
-    .reset(reset),
-    .counter_33(counter_33),
-    .Start_timer_33(Start_timer_33),
-    .H_display_en(H_display_en),
-    .H_count(H_count),
-    .V_display_en(V_display_en),
-    .V_count(V_count),
-    .H_light_green(H_light_green),
-    .H_light_yellow(H_light_yellow),
-    .H_light_red(H_light_red),
-    .V_light_green(V_light_green),
-    .V_light_yellow(V_light_yellow),
-    .V_light_red(V_light_red)
-);
+    initial begin
+        #1 reset = 0;
+        #2 reset = 1;
+        repeat (300) tick(6'b100001, 33);
+        if ({hen, fen} !== 4'b1111) $fatal(1, "idle display");
+        request = 1;
+        for (i = 33; i >= 4; i = i - 1) begin
+            tick(6'b100001, i);
+            if (h !== i - 3 || hen !== 0) $fatal(1, "main countdown");
+        end
+        for (i = 3; i >= 1; i = i - 1) tick(6'b010001, i);
+        tick(6'b001100, 33);
+        if (f !== 30 || fen !== 0) $fatal(1, "side countdown");
+        request = 0;
+        for (i = 3; i >= 1; i = i - 1) tick(6'b001010, i);
+        tick(6'b100001, 33);
 
-parameter PERIOD = 2;
-
-initial 
-begin
-clk_1 = 1; reset = 1;counter_33 = 0;
-#2 reset = 0;counter_33 = 32;
-#2 reset = 1;
-end 
-
-// 补充下面这句语句，生成占空比50%的clk_1时钟波形
-   always #(PERIOD/2) clk_1 = ~clk_1;
-
-//生成倒计时33的计数激励
-    always@(posedge clk_1, negedge reset)
-        if(!reset)
-            counter_33 <= 8'd32;
-        else if(Start_timer_33)
-            counter_33 <= 8'd32;
-        else
-            counter_33 <= counter_33 - 1'b1;             
+        request = 1;
+        for (i = 33; i >= 4; i = i - 1) tick(6'b100001, i);
+        for (i = 3; i >= 1; i = i - 1) tick(6'b010001, i);
+        for (i = 33; i >= 4; i = i - 1) tick(6'b001100, i);
+        for (i = 3; i >= 1; i = i - 1) tick(6'b001010, i);
+        tick(6'b100001, 33);
+        $display("PASS  Request FSM   300 idle ticks, early release, full side-street cycle");
+        $finish;
+    end
 endmodule

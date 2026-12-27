@@ -21,7 +21,7 @@
 
 
 module display(
-    input clk_200,
+    input clk, reset, scan_tick,
     input [3:0] hex3,
     input [3:0] hex2,   
     input [3:0] hex1,
@@ -34,10 +34,11 @@ module display(
     reg [1:0] regN;
     reg [3:0] hex_in;
     reg dp;
-    initial begin regN = 0;end
-    always@(posedge clk_200)
-        regN <= regN + 1;
-                 
+    always @(posedge clk or negedge reset) begin
+        if (!reset) regN <= 2'd0;
+        else if (scan_tick) regN <= regN + 1'b1;
+    end
+
     always@*
         begin
             dp = 1'b0;
